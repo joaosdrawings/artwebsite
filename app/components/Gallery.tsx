@@ -17,6 +17,12 @@ interface GalleryProps {
   onModalChange?: (isOpen: boolean) => void;
 }
 
+const getMaskSrc = (src: string) => {
+  const filename = src.split('/').pop() || '';
+  const stem = filename.replace(/\.[^/.]+$/, '');
+  return `/images/galleryMasks/${encodeURIComponent(stem)}-mask.png`;
+};
+
 export default function Gallery({ images, onModalChange }: GalleryProps) {
   const [loadedImages, setLoadedImages] = useState<boolean[]>(new Array(images.length).fill(false));
   const [selectedImage, setSelectedImage] = useState<number | null>(null);
@@ -225,6 +231,42 @@ export default function Gallery({ images, onModalChange }: GalleryProps) {
     return () => observer.disconnect();
   }, [images.length]);
 
+  useEffect(() => {
+    let scrollFrame: number | null = null;
+
+    const updateSpecularPosition = () => {
+      scrollFrame = null;
+      itemRefs.current.forEach((item) => {
+        if (!item) return;
+        const rect = item.getBoundingClientRect();
+        const viewportRange = window.innerHeight + rect.height;
+        const progress = Math.min(1, Math.max(0, (window.innerHeight - rect.top) / viewportRange));
+        const specular = item.querySelector<HTMLElement>('.art-shader-specular');
+        if (!specular) return;
+        const x = Math.round(progress * 100);
+        const y = Math.round(90 - progress * 80);
+        specular.style.backgroundPosition = `${x}% ${y}%`;
+        specular.style.opacity = `${(0.22 + progress * 0.42).toFixed(2)}`;
+      });
+    };
+
+    const handleScroll = () => {
+      if (scrollFrame === null) {
+        scrollFrame = window.requestAnimationFrame(updateSpecularPosition);
+      }
+    };
+
+    updateSpecularPosition();
+    window.addEventListener('scroll', handleScroll, { passive: true });
+    window.addEventListener('resize', handleScroll);
+    return () => {
+      window.removeEventListener('scroll', handleScroll);
+      window.removeEventListener('resize', handleScroll);
+      if (scrollFrame !== null) window.cancelAnimationFrame(scrollFrame);
+    };
+  }, [images.length]);
+
+
   // Lock body scroll when modal is open
   useEffect(() => {
     if (!showModal) return undefined;
@@ -251,15 +293,30 @@ export default function Gallery({ images, onModalChange }: GalleryProps) {
           >
             <figure>
               <div className="image__container">
-                <Image
-                  src={image.previewSrc || image.src}
-                  alt={image.alt}
-                  fill
-                  sizes="100vw"
-                  onLoad={() => handleImageLoad(index)}
-                  className="gallery-image"
-                  style={{ objectFit: 'cover', objectPosition: 'center' }}
-                />
+                <div className="art-shader">
+                  <Image
+                    src={image.previewSrc || image.src}
+                    alt={image.alt}
+                    fill
+                    sizes="100vw"
+                    onLoad={() => handleImageLoad(index)}
+                    className="gallery-image"
+                    style={{ objectFit: 'cover', objectPosition: 'center' }}
+                  />
+                  <div
+                    className="art-shader-specular"
+                    style={{
+                      webkitMaskImage: `url("${getMaskSrc(image.src)}")`,
+                      maskImage: `url("${getMaskSrc(image.src)}")`,
+                      webkitMaskRepeat: 'no-repeat',
+                      maskRepeat: 'no-repeat',
+                      webkitMaskPosition: 'center',
+                      maskPosition: 'center',
+                      webkitMaskSize: '100% 100%',
+                      maskSize: '100% 100%'
+                    }}
+                  />
+                </div>
               </div>
               <figcaption>{image.alt}</figcaption>
             </figure>
@@ -440,20 +497,48 @@ export default function Gallery({ images, onModalChange }: GalleryProps) {
           grid-row: -1 / 1;
         }
 
+        .art-shader {
+          position: absolute;
+          inset: 0;
+          overflow: hidden;
+          backface-visibility: hidden;
+          isolation: isolate;
+        }
+
+        .art-shader-specular {
+          position: absolute;
+          inset: 0;
+          z-index: 3;
+          pointer-events: none;
+          mix-blend-mode: color-dodge;
+          background-image: linear-gradient(
+            25deg,
+            transparent 0%,
+            rgba(65, 195, 255, 0.26) 24%,
+            rgba(255, 255, 255, 0.38) 42%,
+            rgba(255, 220, 120, 0.22) 52%,
+            rgba(242, 100, 103, 0.18) 68%,
+            rgba(166, 120, 255, 0.22) 82%,
+            transparent 100%
+          );
+          background-size: 220% 220%;
+          background-position: center;
+          opacity: 0.55;
+          transition: background-position 80ms linear, opacity 80ms linear;
+        }
+
+        @media (prefers-reduced-motion: reduce) {
+          .art-shader-specular {
+            display: none;
+          }
+        }
+
         .masonry-item::before {
           content: "";
           position: absolute;
           inset: 0;
           background: #212121;
           transition: transform 140ms ease, opacity 140ms ease, filter 140ms ease;
-        }
-
-        .masonry-item::after {
-          content: "";
-          position: absolute;
-          inset: 0;
-          transition: opacity 140ms ease;
-          opacity: 0;
         }
 
         .masonry-item figcaption {
